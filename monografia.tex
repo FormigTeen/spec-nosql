@@ -1,0 +1,670 @@
+\documentclass[12pt,a4paper]{report}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{babel}
+\babelprovide[main,import=pt-BR]{brazilian}
+\usepackage[left=3cm,right=2cm,top=3cm,bottom=2cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{setspace}
+\usepackage{indentfirst}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{booktabs,tabularx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[round,authoryear]{natbib}
+\usepackage[hyphens]{url}
+\usepackage{hyperref}
+
+\onehalfspacing
+\setlength{\parindent}{1.25cm}
+\setlength{\headheight}{15pt}
+\setlength{\emergencystretch}{2em}
+\setlength{\textfloatsep}{18pt plus 2pt minus 4pt}
+\setlength{\belowcaptionskip}{4pt}
+\widowpenalty=10000
+\clubpenalty=10000
+\setcounter{tocdepth}{1}
+\renewcommand{\arraystretch}{1.16}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\setcitestyle{aysep={},citesep={,}}
+\renewcommand{\bibsection}{\chapter*{Referências}\phantomsection\addcontentsline{toc}{chapter}{Referências}}
+\titleformat{\chapter}[display]{\normalfont\huge\bfseries}{\large\chaptertitlename\ \thechapter}{8pt}{}
+\titlespacing*{\chapter}{0pt}{12pt}{22pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[R]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancypagestyle{plain}{
+  \fancyhf{}
+  \fancyhead[R]{\thepage}
+  \renewcommand{\headrulewidth}{0.4pt}
+}
+
+\hypersetup{
+  hidelinks,
+  pdftitle={Bancos de dados NoSQL em sistemas distribuídos},
+  pdfauthor={Matheus Silva Freitas},
+  pdfsubject={Modelos de dados, garantias e implantações do MongoDB},
+  pdfkeywords={NoSQL, sistemas distribuídos, ACID, CAP, BASE, MongoDB},
+  pdflang={pt-BR}
+}
+
+\tikzset{
+  servidor/.style={draw, rounded corners=2pt, line width=0.8pt, align=center,
+    inner xsep=9pt, inner ysep=7pt, minimum width=29mm},
+  mensagem/.style={-{Stealth[length=2.5mm]}, line width=0.8pt},
+  legenda/.style={font=\small, align=center, fill=white, inner sep=3pt}
+}
+
+\begin{document}
+\pagenumbering{gobble}
+
+\begin{titlepage}
+\begin{center}
+{\large\textbf{Universidade Federal da Bahia}}\\[2cm]
+{\Large\textbf{Matheus Silva Freitas}}\\[3cm]
+{\LARGE\textbf{Bancos de dados NoSQL\\em sistemas distribuídos}}\\[0.5cm]
+{\large\textit{Modelos de dados, garantias e implantações do MongoDB}}\\[0.9cm]
+{\large Disciplina de Sistemas Distribuídos}
+\vfill
+
+{\large Salvador, Bahia}\\[0.3cm]
+{\large 2026}
+\end{center}
+\end{titlepage}
+
+\pagenumbering{roman}
+
+\chapter*{Resumo}
+\phantomsection
+\addcontentsline{toc}{chapter}{Resumo}
+
+Esta monografia investiga como o crescimento e as falhas de comunicação mudam as decisões de projeto em bancos de dados. O percurso começa com as decisões de um servidor sobre como localizar dados, coordenar acessos concorrentes e escolher a versão que uma leitura pode observar. A transferência de créditos introduz as garantias ACID. Em seguida, cenários de crescimento, replicação e perda de comunicação motivam o teorema CAP e o modelo BASE. Uma revisão bibliográfica situa a origem do termo NoSQL e compara quatro famílias pela organização dos dados, pelo caminho de acesso e pelo custo de outras operações. O MongoDB serve de estudo de caso para comparar uma instância \textit{standalone}, um \textit{replica set} e um \textit{sharded cluster}. A análise distingue o papel da eleição dentro de um conjunto de réplicas do papel do roteador ao consultar faixas de dados em quatro shards. As garantias observadas pelo cliente dependem da operação, das políticas de leitura e confirmação e dos grupos que a requisição precisa alcançar.
+
+\medskip
+\noindent\textbf{Palavras-chave.} NoSQL, sistemas distribuídos, replicação, fragmentação, consistência, MongoDB.
+
+\chapter*{Declaração de uso de IA}
+\phantomsection
+\addcontentsline{toc}{chapter}{Declaração de uso de IA}
+
+Ferramentas de inteligência artificial generativa auxiliaram na organização do roteiro, na elaboração da versão escrita, na conferência das referências e na revisão do texto e do LaTeX. A análise foi fundamentada nas obras, nos artigos e na documentação técnica citados ao longo da monografia.
+
+\begingroup
+\setstretch{1.15}
+\tableofcontents
+\endgroup
+\clearpage
+\pagenumbering{arabic}
+
+\chapter{Introdução}
+\label{ch:introducao}
+
+\section{Problema e objetivo}
+
+Uma aplicação começa com um banco em uma máquina. A cada requisição, o servidor localiza os dados e coordena o acesso simultâneo de leituras e escritas. Se uma atualização coincide com uma consulta, o modo como o banco organiza a concorrência determina qual versão pode ser devolvida. Com o crescimento, outras máquinas podem dividir a carga ou manter cópias dos dados. Surgem então novas perguntas. Quem recebe uma requisição? Que cópia pode responder? Que resultado a aplicação pode prometer quando os servidores continuam ativos, mas perdem a comunicação entre si?
+
+O objetivo é relacionar três decisões que aparecem juntas na prática. A primeira define quais dados e relações serão consultados em conjunto. A segunda estabelece quais máquinas guardarão cada parte e suas cópias. A terceira especifica quais operações poderão terminar durante uma falha e quais resultados serão aceitos.
+
+\section{Método e percurso do texto}
+
+O trabalho adota uma revisão bibliográfica narrativa. \textit{NoSQL Essencial} fundamenta a história, os agregados, as famílias e os modelos de distribuição \citep[cap.~1--5 e 8--11]{SadalageFowler2013}. \textit{Database Internals} fornece a base para discutir a organização física dos dados, as transações e a coordenação distribuída \citep[cap.~1--5, 7, 9, 11--14]{Petrov2019}. \textit{MongoDB: The Definitive Guide} orienta o estudo de caso, complementado pelo manual da versão 8.0 para comportamentos dependentes da versão \citep[cap.~2, 5, 8, 10--16 e 20]{BradshawEtAl2019}. Os trabalhos originais sobre CAP, BASE, Bigtable e Dynamo são usados nas seções correspondentes. As capacidades, os valores e os caminhos exibidos nas simulações são ilustrativos. A comparação avalia a organização e o comportamento das operações descritas, sem medições de desempenho.
+
+A organização acompanha a apresentação da disciplina. O Capítulo~\ref{ch:servidor} parte das decisões sobre acesso e concorrência em um servidor. O Capítulo~\ref{ch:distribuicao} introduz escala, falhas, CAP e BASE. O Capítulo~\ref{ch:historia} situa a origem do termo NoSQL. O Capítulo~\ref{ch:modelos} compara estruturas e caminhos de acesso de quatro famílias. O Capítulo~\ref{ch:mongodb} reúne esses elementos em três formas de implantação do MongoDB.
+
+\chapter{O que um servidor consegue garantir}
+\label{ch:servidor}
+
+No cenário inicial, a aplicação envia leituras e atualizações a um servidor, que devolve os resultados. Uma leitura exige localizar o dado, por exemplo com um índice. A chegada simultânea de leituras e atualizações exige uma política de concorrência. Por fim, se o dado muda durante a consulta, a versão observada depende da visibilidade definida para aquela operação. As mesmas questões reaparecem em um cluster, onde a decisão pode depender do estado de mais de uma máquina \citep[cap.~1, 5 e 11]{Petrov2019}.
+
+\section{Modelo relacional, SQL e caminho de acesso}
+
+No modelo relacional, uma relação reúne tuplas organizadas pelos mesmos atributos. Uma tabela representa essa estrutura com linhas e colunas. No exemplo de um catálogo de receitas, a tabela \texttt{receitas} tem as colunas \texttt{id} e \texttt{nome}. A tabela \texttt{ingredientes\_da\_receita} tem \texttt{receita\_id} e \texttt{ingrediente}. A chave primária \texttt{receitas.id} identifica a receita. A chave estrangeira \texttt{receita\_id} referencia essa chave e assegura que cada vínculo aponte para uma receita existente. A separação permite registrar o nome uma vez e associar vários ingredientes. A independência dos dados separa essa descrição lógica do modo como o sistema localiza os registros \citep{Codd1970}.
+
+SQL significa \textit{Structured Query Language}, ou linguagem de consulta estruturada. Ela permite definir estruturas, consultar e alterar dados e controlar transações. A consulta abaixo usa seleção para restringir a leitura à receita 7, junção para reunir as linhas com identificadores correspondentes e projeção para devolver apenas o nome e o ingrediente. Essas operações descrevem o resultado lógico. O otimizador escolhe um plano físico para obtê-lo \citep{Codd1970,PostgreSQLExplain}.
+
+\begin{verbatim}
+SELECT r.nome, i.ingrediente
+FROM receitas AS r
+JOIN ingredientes_da_receita AS i ON i.receita_id = r.id
+WHERE r.id = 7;
+\end{verbatim}
+
+Em um motor orientado a linhas, os campos de uma tupla ficam juntos e uma página pode conter várias tuplas. Nesse contexto, página é uma unidade física de organização do banco, que pode ser trazida do armazenamento para o cache em memória. Um índice em árvore B+ organiza chaves em páginas. A busca segue os separadores até a folha, que contém o registro ou indica como encontrá-lo, conforme a implementação. A ordem das chaves também favorece consultas por intervalo \citep[cap.~1--3]{Petrov2019}.
+
+Em um plano de laços aninhados, o banco pode localizar a receita 7 e procurar seus ingredientes por um índice em \texttt{receita\_id}. Em consultas que reúnem muitas linhas, o otimizador pode adotar uma junção por hash ou percorrer entradas que já estão ordenadas. A quantidade de linhas intermediárias, as páginas no cache e os índices disponíveis influenciam o custo. Essa diferença entre a expressão lógica e o trabalho físico será retomada na comparação com bancos de grafos e de documentos \citep{PostgreSQLExplain}.
+
+\section{Transações e garantias ACID}
+
+Considere dois projetos com cotas de 60 e 40 créditos em uma tabela. Ao transferir 10 créditos de A para B, a operação termina com 50 em cada projeto. Se o servidor registrar apenas o débito, o total cairá para 90. Reunir o débito e o crédito em uma transação permite ao motor tratar a transferência como uma unidade. O acrônimo ACID reúne atomicidade, consistência, isolamento e durabilidade. A Tabela~\ref{tab:acid} aplica cada propriedade à mesma transferência \citep[cap.~5]{Petrov2019}.
+
+\begin{table}[htbp]
+\centering
+\caption{Propriedades ACID na transferência de dez créditos}
+\label{tab:acid}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.05cm}YY@{}}
+\toprule
+\textbf{Propriedade} & \textbf{O que garante} & \textbf{Efeito no exemplo} \\
+\midrule
+Atomicidade & A transação produz todos os efeitos previstos ou é desfeita. & Se a falha no crédito de B aborta a transação, o débito de A é desfeito. \\
+\addlinespace[2pt]
+Consistência & A transação parte de um estado válido e preserva as regras aplicáveis. & Com débito e crédito do mesmo valor, o total permanece em 100. \\
+\addlinespace[2pt]
+Isolamento & O nível de isolamento define o que transações concorrentes observam. & Com leitura multiversão de dados confirmados, uma consulta ainda vê a cota anterior enquanto a transferência está em andamento. \\
+\addlinespace[2pt]
+Durabilidade & A confirmação preserva os efeitos diante das falhas cobertas pelo armazenamento. & Após reiniciar com os arquivos íntegros, a cota confirmada permanece registrada. \\
+\bottomrule
+\end{tabularx}
+
+\smallskip
+{\small Fonte. Elaboração própria com base em \citet[cap.~5]{Petrov2019}.}
+\end{table}
+
+No exemplo, a conservação dos créditos é uma regra do domínio. Uma restrição local pode exigir saldo não negativo, enquanto a lógica da transferência deve preservar a soma entre as duas linhas. O alcance das garantias depende da operação e da configuração. Dois débitos que verificam simultaneamente o mesmo saldo podem exigir uma atualização condicionada, um bloqueio apropriado ou execução serializável com tratamento de abortos. Uma transação que mantém um instantâneo anterior pode continuar vendo a versão antiga mesmo após a confirmação de outra transação. Assim, o banco coordena os acessos concorrentes, e a política de isolamento determina qual versão a leitura pode observar \citep[cap.~5]{Petrov2019}.
+
+Em motores que usam \textit{write-ahead logging} (WAL), os registros relevantes à recuperação chegam ao armazenamento durável antes das páginas que descrevem. O banco pode confirmar o resultado com o log persistido conforme a política de durabilidade e escrever páginas alteradas em outro momento. Depois de uma queda, o motor usa o log e o estado persistido para recuperar uma situação coerente. Esse mecanismo explica por que um reinício com o disco íntegro pode preservar a transferência e, ao mesmo tempo, deixar o serviço temporariamente inacessível \citep[cap.~5]{Petrov2019}.
+
+\section{O que o cliente observa em uma máquina}
+
+Com uma única instância acessível, uma nova leitura que consulta o estado atual após a confirmação consegue observar o novo valor na mesma máquina. Para servir a consulta, o servidor precisa continuar disponível ao cliente. Quando o único processo para, o armazenamento pode permanecer íntegro e o acesso fica interrompido. A durabilidade da transferência e a continuidade do serviço são objetivos distintos. Para entender o motivo de acrescentar máquinas, primeiro examinamos o que acontece quando o servidor continua ativo e passa a receber mais trabalho \citep[cap.~5 e 9]{Petrov2019}.
+
+\chapter{Escala e garantias no cluster}
+\label{ch:distribuicao}
+
+\section{Escala vertical e horizontal}
+
+Admita que uma máquina consiga atender quatro requisições por intervalo. Quando chegam três, todas são atendidas. Em uma nova rodada, chegam dez e seis ficam na fila. Ampliar CPU, memória ou capacidade de armazenamento é crescimento vertical. Com capacidade para oito requisições, duas ficam na fila sob a mesma carga. As rodadas comparam configurações sob uma demanda fixa. O ganho real depende do recurso que limita a carga. Mais memória, por exemplo, pode reduzir os acessos a disco quando uma parte maior dos dados consultados cabe no cache \citep[cap.~1]{Petrov2019}.
+
+O crescimento horizontal adiciona máquinas e distribui o trabalho. Três máquinas com capacidade para quatro requisições cada podem atender as dez naquele intervalo se os dados estiverem onde há capacidade para servi-los. A aplicação pode continuar usando um ponto de entrada, como um processo coordenador que encaminha requisições aos servidores de dados. Uma chave muito demandada pode concentrar tráfego em uma máquina enquanto as demais ficam ociosas. Consultas a várias partes também exigem transferir e combinar respostas \citep[cap.~4, seção~4.2]{SadalageFowler2013}.
+
+Há duas decisões sobre a colocação dos dados. A \textbf{fragmentação horizontal} (\textit{sharding}) distribui subconjuntos dos registros, por exemplo atribuindo faixas de chaves a servidores diferentes. A \textbf{replicação} mantém cópias do mesmo conjunto de dados. A primeira ajuda a ampliar a capacidade quando a carga se reparte. A segunda cria caminhos alternativos para ler ou recuperar dados, conforme o protocolo. Ao combinar as duas, a chave de distribuição ajuda a localizar o grupo responsável e a política daquele grupo determina quem responde e quando confirma a operação \citep[cap.~4]{SadalageFowler2013}.
+
+Ao atualizar dados em máquinas distintas, o motor precisa comunicar decisões que antes eram locais. Para concluir atomicamente uma transação com múltiplos participantes, por exemplo, um protocolo de \textit{commit} em duas fases coleta votos de preparação e comunica uma decisão comum. Se um participante já votou e perde acesso à decisão, pode precisar aguardar para preservar a atomicidade. A coordenação distribuída permite transações ACID e introduz dependências adicionais de rede e recuperação \citep[cap.~13]{Petrov2019}.
+
+\section{Do servidor parado à partição de rede}
+
+Quando A é a única máquina e para, a aplicação perde acesso aos dados até a recuperação. Se B já contém uma cópia atualizada e a política de leitura permite consultá-la, a aplicação consegue ler por B. O caso muda quando A e B permanecem acessíveis aos respectivos clientes, mas perdem a comunicação entre si. Embora os servidores estejam ativos, uma escrita em A pode ficar desconhecida para B. Os grupos separados por essa falha de comunicação formam uma partição de rede \citep[cap.~9 e 11]{Petrov2019}.
+
+Um processo observa mensagens que chegam e períodos de silêncio. Ao expirar um prazo de espera, pode suspeitar que o outro processo parou ou se tornou inalcançável. Um atraso longo também pode produzir esse silêncio. O prazo é um instrumento de detecção e recuperação, e a segurança da decisão depende das regras do protocolo, como exigir votos suficientes antes de mudar o responsável pelas escritas \citep[cap.~9 e 14]{Petrov2019}.
+
+Considere o valor inicial 100 nas duas cópias. Enquanto a rede funciona e B já recebeu as atualizações, a consulta a B pode terminar com o valor atualizado. Se A confirma uma escrita para 120 durante a separação, B continua com 100. A Figura~\ref{fig:particao} mostra o dilema diante de uma nova leitura no servidor B. O servidor tem um valor para devolver, mas perdeu a comunicação necessária para verificar se esse valor continua atual \citep{GilbertLynch2002}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=16mm and 23mm]
+  \node[servidor] (a) {Servidor A\\\textbf{120}};
+  \node[servidor,right=35mm of a] (b) {Servidor B\\\textbf{100}};
+  \node[servidor,right=of b] (cli) {Cliente};
+  \draw[dashed,line width=1pt] (a.east) -- node[legenda,above=3pt]{Rede interrompida}
+    node[fill=white,inner sep=1pt]{$\times$} (b.west);
+  \draw[mensagem] (cli.west) -- node[legenda,above]{ler} (b.east);
+\end{tikzpicture}
+\caption{Durante a partição, a escrita em A pode permanecer desconhecida para B}
+\label{fig:particao}
+\small Fonte. Elaboração própria com base no cenário didático e em \citet{GilbertLynch2002}.
+\end{figure}
+
+\section{O que o teorema CAP explica}
+\label{sec:cap}
+
+Eric Brewer apresentou a conjectura na conferência \textit{Principles of Distributed Computing} de 2000. Seth Gilbert e Nancy Lynch publicaram a demonstração em 2002. No modelo assíncrono da demonstração, mensagens entre grupos podem ser perdidas. Para um objeto de leitura e escrita, as três propriedades correspondem às seguintes condições \citep{Brewer2000,GilbertLynch2002}.
+
+\begin{description}
+  \item[Consistência (C)] As operações se comportam como se houvesse uma única cópia e cada operação ocorresse em um ponto entre o pedido e a resposta. Uma leitura que começa após uma escrita confirmada deve observar esse valor ou o efeito de uma escrita posterior. Essa propriedade é a linearizabilidade.
+  \item[Disponibilidade (A)] Toda requisição válida recebida por um servidor que continua funcionando tem de concluir a operação pedida em algum momento. Uma recusa de leitura deixa a operação sem o valor solicitado. A definição do teorema não estabelece um limite fixo de latência.
+  \item[Tolerância a partições (P)] As garantias adotadas precisam valer mesmo quando a rede deixa de entregar mensagens entre grupos de servidores ativos. O modelo admite que uma separação persista.
+\end{description}
+
+Durante a separação, B observa as mesmas mensagens tanto numa execução em que a escrita em A ocorre quanto em outra em que o valor fica em 100. Se B devolve 100 nas duas execuções, viola a linearizabilidade na primeira. Se devolve 120 nas duas, apresenta uma escrita que não ocorreu na segunda. Se a partição persistir, B pode ter de esperar indefinidamente para responder com segurança. Portanto, o algoritmo não pode garantir simultaneamente linearizabilidade e disponibilidade em todas as execuções permitidas pelo modelo \citep{GilbertLynch2002}.
+
+Uma política que preserva a consistência durante a partição (CP) pode impedir a confirmação em A sem coordenação ou, se a escrita foi confirmada, suspender ou recusar a leitura em B até que haja informação suficiente. Uma política que preserva a disponibilidade (AP) pode atender pela cópia local de B e devolver 100. Os rótulos descrevem o compromisso das operações sob a falha. O caso CA corresponde à coexistência de consistência e disponibilidade fora do cenário de partição entre réplicas, como em um único servidor enquanto ele consegue atender ao cliente (\citealp{GilbertLynch2002}, \citealp[seção~5.3.1]{SadalageFowler2013}).
+
+Fora de uma partição, a coordenação também pode acrescentar latência. Essa questão de desempenho é distinta da impossibilidade demonstrada pelo CAP. A consistência do ACID trata das regras que a transação preserva. No CAP, a linearizabilidade trata da ordem observada no histórico de operações. Portanto, é possível preservar o total de créditos em uma transação local e admitir que algumas leituras em réplicas vejam a versão anterior (\citealp{GilbertLynch2002}, \citealp[cap.~5 e 11]{Petrov2019}).
+
+\section{O caminho até BASE}
+\label{sec:base}
+
+Uma publicação tem um contador de curtidas replicado no Brasil e na Europa. Cada cliente consulta a cópia da própria região. As cópias começam com 120. Uma curtida chega ao Brasil e a réplica local passa a guardar 121. Antes de a mensagem ser aplicada na Europa, uma nova consulta brasileira lê 121, enquanto uma nova consulta europeia lê 120. O intervalo entre registrar uma mudança e aplicá-la em outra cópia é o \textit{atraso de replicação}. A Tabela~\ref{tab:base} distingue o armazenamento da última leitura de cada cliente \citep[cap.~11]{Petrov2019}.
+
+\begin{table}[htbp]
+\centering
+\caption{Cópias do contador e últimas leituras em duas regiões}
+\label{tab:base}
+\begin{tabularx}{\linewidth}{@{}Xcccc@{}}
+\toprule
+& \multicolumn{2}{c}{\textbf{Valor na cópia}} & \multicolumn{2}{c}{\textbf{Última leitura}} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+\textbf{Etapa} & \textbf{Brasil} & \textbf{Europa} & \textbf{Brasil} & \textbf{Europa} \\
+\midrule
+Valores sincronizados & 120 & 120 & 120 & 120 \\
+Curtida gravada no Brasil & \textbf{121} & 120 & 120 & 120 \\
+Consultas durante o atraso & \textbf{121} & 120 & \textbf{121} & 120 \\
+Atualização aplicada na Europa & \textbf{121} & \textbf{121} & \textbf{121} & 120 \\
+Novas consultas & \textbf{121} & \textbf{121} & \textbf{121} & \textbf{121} \\
+\bottomrule
+\end{tabularx}
+
+\smallskip
+{\small Fonte. Elaboração própria a partir da simulação da apresentação.}
+\end{table}
+
+Na Europa, a publicação abre com 120 curtidas porque a consulta usa os dados disponíveis na região. O comportamento mantém o acesso ao conteúdo com uma limitação visível. A contagem pode estar desatualizada enquanto a cópia aguarda a mensagem. É nesse sentido que a disponibilidade é \textbf{básica} (\textit{basically available}). A aplicação preserva uma parte útil do serviço sob condições degradadas (\citealp{Pritchett2008}, \citealp[seção~5.3]{SadalageFowler2013}).
+
+Quando a mensagem chega à Europa, a réplica passa a guardar 121 sem uma curtida adicional. O 120 era provisório e pôde mudar pela replicação. Esse é o sentido de \textbf{estado mutável} (\textit{soft state}). O valor já lido pelo cliente europeu continua sendo 120 até a próxima consulta \citep{Pritchett2008}.
+
+Na próxima consulta, ambos leem 121 porque a atualização pendente chegou à Europa. A possibilidade de ler valores distintos por algum tempo, acompanhada da garantia de convergência quando cessam as escritas e o protocolo consegue propagar as mudanças, caracteriza a \textbf{consistência eventual} (\textit{eventual consistency}). A garantia, por si só, não fixa um prazo para a convergência. Com escritas concorrentes, o sistema também precisa de uma regra para combinar ou escolher versões. Para um contador que deve preservar ambos os incrementos, por exemplo, identificar cada evento e deduplicar reenvios ajuda a evitar perdas e contagens repetidas (\citealp[cap.~5]{SadalageFowler2013}, \citealp[cap.~11--12]{Petrov2019}).
+
+BASE reúne esses compromissos como uma orientação de projeto. A disponibilidade básica descreve a parte do serviço que continua útil em condições degradadas. A disponibilidade formal do CAP estabelece uma condição sobre todas as requisições previstas no modelo. O desenho pode combinar transações ACID para manter invariantes e propagação assíncrona para exibir dados que toleram atraso (\citealp{Pritchett2008,GilbertLynch2002}, \citealp[seção~5.3]{SadalageFowler2013}).
+
+\chapter{Da escala da web ao nome NoSQL}
+\label{ch:historia}
+
+\section{O problema que motivou o Bigtable}
+
+Na primeira metade dos anos 2000, os serviços do Google precisavam manter conjuntos muito diferentes de dados estruturados. O índice da web envolvia URLs, conteúdos e versões de páginas. O Google Earth manipulava imagens e o Google Finance tinha requisitos próprios de consulta. Processamento em lote e atendimento interativo também tinham necessidades distintas de latência. Esse cenário levou o Google a projetar o Bigtable para chegar à ordem de petabytes sobre milhares de servidores de uso geral. O grupo publicou a arquitetura em 2006, na conferência OSDI \citep{ChangEtAl2006}.
+
+A solução associou a distribuição a uma forma simples de organizar o acesso. O Bigtable representa dados como um mapa ordenado, esparso e persistente, indexado por chave de linha, chave de coluna e marca temporal. Cada faixa contígua de chaves de linha forma uma unidade de distribuição, chamada \textit{tablet}. No exemplo do índice da web, inverter os componentes do domínio na chave aproxima páginas de um mesmo domínio. Essa escolha favorece leituras que percorrem os registros em conjunto e ajuda a explicar por que a organização dos dados também importa em escala. A publicação tornou pública uma arquitetura que já operava em produção e influenciou projetos como o HBase (\citealp{ChangEtAl2006}, \citealp[seções~1.4--1.5]{SadalageFowler2013}).
+
+\section{Dynamo e o encontro de 2009}
+
+Em 2007, a Amazon descreveu o Dynamo, um armazenamento distribuído de chave-valor para serviços que priorizavam a continuidade de operações, como as do carrinho de compras. O sistema combinava distribuição por chave, replicação e versionamento. Em certas falhas, aceitava manter versões concorrentes e resolvê-las depois. Assim, Bigtable e Dynamo ofereceram dois exemplos contemporâneos de especialização. O primeiro evidenciou a importância da organização de dados em grande escala e da localidade das leituras. O segundo explicitou como as escolhas de disponibilidade podiam transferir para a aplicação parte do trabalho de conciliação \citep{ChangEtAl2006,DeCandiaEtAl2007}.
+
+A expressão \textit{NoSQL} já tinha um antecedente. No fim da década de 1990, Carlo Strozzi usou o nome para um banco relacional cujas tabelas eram arquivos de texto manipulados com utilitários Unix. Em 11 de junho de 2009, Johan Oskarsson organizou em São Francisco um encontro sobre armazenamento de dados distribuído e estruturado. Eric Evans sugeriu o nome NoSQL como rótulo curto para divulgar a reunião. O anúncio citava projetos como Cassandra, HBase e Voldemort. Sadalage e Fowler incluem CouchDB e MongoDB entre os projetos apresentados. A adoção do nome para a reunião ajuda a explicar como ele passou a designar sistemas com modelos e estratégias de distribuição diferentes (\citealp{Evans2009}, \citealp[seção~1.5]{SadalageFowler2013}).
+
+A história da expressão também ajuda a separar linguagem e arquitetura. SQL descreve uma forma de expressar operações. NoSQL, no sentido difundido a partir de 2009, reúne sistemas com diferentes ênfases de modelagem e acesso. Um banco de grafos pode ser escolhido para percorrer relações mesmo em uma única máquina. Um banco de documentos pode ser escolhido porque preserva a unidade que a aplicação lê em conjunto. A decisão de distribuí-los depende de requisitos próprios de carga, latência e recuperação \citep[cap.~1--4]{SadalageFowler2013}.
+
+\chapter{Famílias NoSQL e caminhos de acesso}
+\label{ch:modelos}
+
+Modelar os dados é decidir o que o motor encontra junto, o que precisa localizar por índice e o que pode depender de outra máquina. \citet[cap.~2--3]{SadalageFowler2013} chamam de \textit{agregado} um grupo de dados tratados como unidade. Chave-valor, documentos e famílias de colunas permitem expressar esse agrupamento de formas diferentes. Os grafos dão destaque aos vínculos, pois uma consulta pode descobrir seus caminhos durante o percurso. Em cada comparação, o plano relacional e o caminho especializado são ilustrativos. A vantagem depende da operação, dos dados e da implementação física.
+
+\section{Chave-valor e o acesso direto à sessão}
+
+Uma aplicação web recebe o identificador 37 e precisa recuperar a sessão associada. Em um banco relacional, um índice B+ pode localizar a linha descendo por páginas de chaves ordenadas. No exemplo da apresentação, o separador 31 da raiz leva a busca ao ramo direito. O separador 44 leva ao ramo esquerdo dentro desse ramo. Na folha, a chave 37 indica onde encontrar a linha da sessão. A ordem preservada pela árvore também permite procurar intervalos \citep[cap.~2]{Petrov2019}.
+
+O modelo chave-valor trata a sessão como um valor associado a uma chave conhecida. Na tabela hash didática, o resto de 37 dividido por 4 leva à posição 1. A chave 25 cai na mesma posição. O motor precisa comparar as chaves daquele grupo para localizar a entrada 37. Esse percurso explica o papel da dispersão e da resolução de colisões. No Redis, a documentação indica custo $O(1)$ para \texttt{GET}, no modelo de complexidade do comando. O cálculo por resto do exemplo serve apenas para visualizar o acesso por hash. O tamanho da resposta e a transmissão afetam o tempo percebido pelo cliente. A opção \texttt{EX} de \texttt{SET} ainda permite definir a expiração da sessão (\citealp{RedisCommands}, \citealp[cap.~8]{SadalageFowler2013}).
+
+Chaves distribuídas por hash favorecem a busca pontual, mas a tabela de dispersão não conserva a ordem necessária para percorrer intervalos. Também é preciso outro caminho quando a consulta pede todas as sessões com certo atributo de um valor serializado. A aplicação pode manter um índice auxiliar, adotar outra estrutura de dados ou examinar os valores. Cada alternativa desloca trabalho para a escrita ou para a leitura \citep[cap.~8, seções~8.2 e 8.4]{SadalageFowler2013}.
+
+\section{Famílias de colunas e a série de medições}
+\label{sec:colunas}
+
+Considere as medições do sensor S7 às 10h00 e às 10h01. As temperaturas são 21,4 e 21,5~\textdegree C, e as umidades são 65\% e 64\%. Em um motor orientado a linhas, o horário, a temperatura e a umidade de cada medição ficam juntos. Ao acessar as tuplas, a leitura extrai a temperatura de cada uma. Um índice que cubra os campos consultados ou uma organização agrupada pela chave pode mudar o caminho. A quantidade de páginas lidas depende da colocação física das tuplas, dos índices e do cache (\citealp[cap.~1--2]{Petrov2019}, \citealp{PostgreSQLExplain}).
+
+Em um armazenamento colunar analítico, os valores de uma coluna ficam agrupados. A comparação da apresentação supõe que o conjunto de linhas do sensor já foi identificado. Assim, a leitura das duas temperaturas percorre apenas o bloco desse atributo, onde os valores ficam próximos. Ler poucas colunas de muitas linhas reduz a quantidade de dados acessados. Operações que precisam reconstruir registros completos podem exigir a leitura e a combinação de vários blocos. O próprio \citet[cap.~1]{Petrov2019} distingue esse arranjo físico dos bancos de famílias de colunas, como Bigtable e Cassandra.
+
+No Apache Cassandra, a tabela pode usar a chave de partição composta por sensor e dia e o horário como coluna de agrupamento. Em CQL, um exemplo de chave primária é \texttt{PRIMARY KEY ((sensor, dia), horario)}. O par \texttt{(sensor, dia)} ajuda a localizar a partição lógica e as réplicas responsáveis por ela. O campo \texttt{horario} identifica e ordena as medições dentro dessa partição. A consulta pelo sensor e pelo dia localiza a partição e pode percorrer um intervalo de horários sem procurar cada medição separadamente em um índice geral (\citealp{CassandraCQL}, \citealp[cap.~10]{SadalageFowler2013}).
+
+O motor do Cassandra usa uma organização do tipo LSM (\textit{log-structured merge-tree}). A escrita passa pelo \textit{commit log} para recuperação e atualiza uma estrutura em memória, a \textit{memtable}. Quando descarregada, a estrutura gera uma SSTable, um arquivo ordenado e imutável. Uma leitura pode combinar o conteúdo em memória e várias SSTables, pois versões ou partes da mesma série podem estar em locais diferentes. A compactação mescla arquivos para reduzir o trabalho das próximas leituras, com custo de reescrita. A ordem de agrupamento favorece o percurso dentro da partição, enquanto a estratégia LSM adia e agrupa gravações em disco (\citealp{CassandraStorage}, \citealp[cap.~7]{Petrov2019}).
+
+A chave \texttt{(sensor, dia)} delimita a série de um sensor em um dia. Para ler as temperaturas de todos os sensores da mesma data, a aplicação pode precisar consultar muitas partições ou manter uma tabela com outra organização. Assim, o ganho do Cassandra no exemplo vem da capacidade de localizar a partição e percorrer a série pela ordem de agrupamento (\citealp{CassandraCQL}, \citealp[cap.~10]{SadalageFowler2013}).
+
+\section{Grafos e o custo de seguir relações}
+
+Considere os vínculos $7 \to 12 \to 18$. Em um banco relacional, uma tabela de vínculos representa cada ligação como um par de identificadores. Um plano de junção por laços aninhados pode consultar o índice pela origem 7, encontrar 12 e fazer uma segunda busca pela origem 12 para encontrar 18. Se a consulta também pede atributos da pessoa 18, o plano pode precisar acessar a tabela de pessoas. Assim, cada salto pode acrescentar operações de índice e de busca de registros, com leituras em disco quando as páginas necessárias estão fora do cache. O otimizador pode preferir estratégias como junção por hash ou por mesclagem para outras distribuições de dados e consultas (\citealp{PostgreSQLExplain}, \citealp[cap.~1--2]{Petrov2019}).
+
+Um grafo representa pessoas como vértices, vínculos como arestas e atributos como propriedades. No Neo4j, um índice pode localizar o vértice 7. O motor então segue as referências de adjacência para encontrar os dois vínculos. A estrutura explícita das conexões evita uma nova busca em um índice global a cada salto. A posição física dos registros e o cache continuam a determinar quantas páginas precisam ser acessadas (\citealp{Neo4jGlossary}, \citealp[cap.~11]{SadalageFowler2013}).
+
+Imagine que a pessoa inicial tenha 5 vizinhos e que cada um leve a outros 100 candidatos. O segundo passo pode considerar até 500 extensões de caminho antes de eliminar repetições ou aplicar filtros. Vértices de alto grau e percursos profundos ainda custam trabalho. Em uma implantação que distribui partes do grafo, arestas que cruzam servidores acrescentam mensagens a esse percurso. O desenho beneficia consultas de vizinhança e padrões de relações. Uma consulta que agrega atributos de toda a base tem um perfil de acesso diferente \citep[cap.~11, seções~11.2.4 e 11.4]{SadalageFowler2013}.
+
+\section{Documentos, agregados e dados lidos em conjunto}
+
+Para exibir a receita 7, a aplicação precisa do nome Omelete e da lista com Ovos e Sal. No modelo relacional do Capítulo~\ref{ch:servidor}, a junção associa \texttt{receitas.id} a \texttt{ingredientes\_da\_receita.receita\_id}. Em uma coleção do MongoDB, esses dados podem formar um documento BSON com o nome e uma lista de ingredientes. A representação textual abaixo mostra os campos do documento. Ao consultá-lo pelo identificador, a aplicação recebe o agregado sem precisar reunir linhas de duas tabelas. No MongoDB, o motor também pode filtrar por campos internos e indexá-los, inclusive elementos de listas (\citealp[cap.~2]{SadalageFowler2013}, \citealp[cap.~2 e 5]{BradshawEtAl2019}).
+
+\begin{verbatim}
+{ "_id": 7, "nome": "Omelete", "ingredientes": ["Ovos", "Sal"] }
+\end{verbatim}
+
+O limite do documento torna-se parte do desenho da aplicação. Campos lidos ou atualizados em conjunto são candidatos ao agrupamento. Se o sistema precisar manter informações nutricionais de um ingrediente compartilhado por muitas receitas, embutir cópias dessas informações em todas elas acrescenta atualizações e pode criar versões desencontradas. Uma referência permite manter o ingrediente como entidade independente ao custo de buscar ou combinar documentos. Listas que crescem continuamente também merecem cuidado por causa do limite de tamanho do documento \citep{MongoModeling}.
+
+No MongoDB, uma operação de escrita que altera o nome e a lista de ingredientes no mesmo documento é atômica nesse documento. Se uma alteração precisa abranger vários documentos, a aplicação pode usar uma transação em um replica set ou em um sharded cluster. A posição dos documentos determina se a transação também exige coordenação entre shards (\citealp{MongoTransactions}, \citealp[cap.~8]{BradshawEtAl2019}).
+
+\section{Síntese dos compromissos}
+
+A Tabela~\ref{tab:modelos} resume o caminho favorecido por cada modelo. Um catálogo pode guardar receitas em MongoDB e manter sessões em Redis, por exemplo. \citet[cap.~13]{SadalageFowler2013} chamam de \textit{persistência poliglota} essa combinação de tecnologias para formas de acesso distintas. O benefício precisa justificar o custo de operar mais de um sistema de armazenamento.
+
+\begin{table}[htbp]
+\centering
+\caption{Caminhos favorecidos e trabalho que permanece em cada família}
+\label{tab:modelos}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}YY@{}}
+\toprule
+\textbf{Família e exemplo} & \textbf{Caminho favorecido} & \textbf{Custo a considerar} \\
+\midrule
+Chave-valor (Redis) & Acesso à sessão em memória a partir do identificador. & Pesquisas por conteúdo do valor precisam de outro caminho. \\
+\addlinespace[2pt]
+Famílias de colunas (Cassandra) & Percurso por horário na partição de um sensor e dia. & Leituras podem mesclar arquivos. Consultas por outras chaves podem tocar várias partições. \\
+\addlinespace[2pt]
+Grafos (Neo4j) & Percurso pelos vínculos armazenados a partir de um nó inicial. & Vértices de alto grau e caminhos extensos aumentam o trabalho. \\
+\addlinespace[2pt]
+Documentos (MongoDB) & Leitura do nome e da lista de ingredientes no mesmo documento. & Dados compartilhados podem exigir referências ou sincronização de cópias. \\
+\bottomrule
+\end{tabularx}
+
+\smallskip
+{\small Fonte. Elaboração própria com base nos casos analisados neste capítulo.}
+\end{table}
+
+\chapter{MongoDB como estudo de caso}
+\label{ch:mongodb}
+
+As três implantações analisadas usam o modelo de documentos do MongoDB. O que muda é onde os dados ficam, a quem o cliente envia a requisição e de quais processos depende o seu resultado. A descrição segue \citet[cap.~10--16]{BradshawEtAl2019}. O manual da versão 8.0 fundamenta os detalhes dependentes da versão, como a confirmação de escrita por maioria.
+
+\section{Standalone: um processo e armazenamento local}
+
+Em uma instância \textit{standalone}, o cliente fala diretamente com um processo \texttt{mongod}, que atende leituras e escritas e mantém as coleções e os índices no armazenamento local. No motor WiredTiger com persistência em disco, os \textit{checkpoints} registram estados consistentes dos arquivos e o \textit{journal} registra alterações que podem ser reaplicadas na recuperação. Se os arquivos necessários permanecerem íntegros, o processo pode recuperar as operações duráveis e voltar a atender após o reinício (\citealp{MongoWiredTiger}, \citealp[cap.~20]{BradshawEtAl2019}).
+
+A parada desse processo interrompe o acesso do cliente à única instância. A recuperação depende do reinício e, caso se perca o armazenamento, de uma cópia externa. A operação sobre um documento pode ser atômica, como no exemplo da receita. Para manter outra instância capaz de assumir o serviço, é preciso mudar a topologia (\citealp{MongoStandalone}, \citealp{MongoTransactions}).
+
+\section{Replica set: cópias e eleição}
+
+\subsection{Oplog, aplicação e confirmação}
+\label{sec:oplog}
+
+Um \textit{replica set} reúne processos \texttt{mongod} que mantêm cópias de um conjunto de dados. No cenário com três membros votantes que armazenam dados, A é o primário, enquanto B e C são secundários. O primário recebe as escritas e registra as operações no \textit{oplog}. Os secundários copiam as entradas originadas no primário para seus próprios oplogs e as aplicam de forma assíncrona. Na simulação, B busca as entradas diretamente de A. Em uma implantação, o secundário também pode usar outro membro elegível como fonte de sincronização. O \textit{journal} recupera o estado do motor local. O \textit{oplog} fornece o histórico de mudanças usado pela replicação (\citealp{MongoOplog}, \citealp[cap.~10--11]{BradshawEtAl2019}).
+
+Considere a atualização das tags de um documento da versão $v_1$ para $v_2$. A registra a entrada, B a copia e C permanece temporariamente em $v_1$. O \textit{write concern} indica o nível de confirmação pedido pelo cliente. Com \texttt{w: 1}, o primário pode confirmar sem aguardar outra réplica. Com \texttt{w: "majority"}, dois dos três membros do exemplo precisam ter registrado a entrada conforme a política de durabilidade. No MongoDB 8.0, por padrão, basta que A e B persistam a entrada nos oplogs locais. B pode aplicá-la depois da confirmação. O estágio mostrado na apresentação representa um momento em que B já copiou e aplicou a mudança \citep{MongoWriteConcern}.
+
+A \textit{read preference} escolhe quais membros podem atender uma leitura. O \textit{read concern} define quais versões do estado são elegíveis para aquela leitura. Uma leitura em C pode retornar $v_1$ se a política permitir consultar um secundário e o novo estado ainda estiver pendente ali. Para uma consulta ao primário que identifica um documento por sua chave imutável, o nível \texttt{linearizable} faz a leitura refletir escritas confirmadas por maioria antes de ela começar. Essa garantia tem o mesmo sentido temporal da consistência discutida na Seção~\ref{sec:cap} \citep{MongoReadPolicy}.
+
+Quando a aplicação pode ler de secundários, uma sessão com consistência causal e \texttt{majority} na leitura e na escrita oferece a garantia de ler a própria escrita naquela sessão. A leitura pode aguardar a aplicação da mudança na réplica. A confirmação do cliente, a aplicação da entrada em um secundário e a visibilidade sob uma política de leitura são acontecimentos distintos (\citealp{MongoCausal}, \citealp{MongoWriteConcern}).
+
+\subsection{Eleição, maioria e split brain}
+
+Quando o primário A fica inacessível, os membros podem suspeitar da falha pela ausência das mensagens periódicas de verificação, chamadas \textit{heartbeats}. Um membro elegível pode iniciar uma eleição. Com três membros votantes, a maioria é de dois votos, incluindo o voto do candidato. Se A está parado e C fica isolado de B, cada membro restante dispõe apenas do próprio voto. Sem maioria, nenhum deles é eleito. Quando B e C recuperam a comunicação, B pode anunciar a candidatura, receber o voto de C e assumir como primário. A Tabela~\ref{tab:eleicao} acompanha essa sequência. Em operação, o protocolo conduz a eleição automaticamente (\citealp{MongoElection}, \citealp[cap.~11]{BradshawEtAl2019}).
+
+\begin{table}[htbp]
+\centering
+\caption{Sequência didática de escrita, perda de quórum e eleição}
+\label{tab:eleicao}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.5cm}YY@{}}
+\toprule
+\textbf{Etapa} & \textbf{Estado dos membros} & \textbf{Efeito para o cliente} \\
+\midrule
+Escrita em A & A registra $v_2$. B e C ainda precisam copiar a entrada. & A confirmação por maioria aguarda outro membro. \\
+\addlinespace[2pt]
+Replicação para B & B persiste a entrada e depois aplica $v_2$. C ainda pode mostrar $v_1$. & A e B satisfazem a confirmação por maioria do exemplo. \\
+\addlinespace[2pt]
+A para e C se isola & B e C ficam separados e cada lado tem um voto. & Sem maioria para eleger um primário, as escritas ficam indisponíveis. \\
+\addlinespace[2pt]
+B e C se reconectam & B se candidata e recebe o voto de C. & Com dois votos, B assume como primário e o conjunto volta a aceitar escritas. \\
+\bottomrule
+\end{tabularx}
+
+\smallskip
+{\small Fonte. Elaboração própria com base na simulação e no manual do MongoDB 8.0.}
+\end{table}
+
+Exigir mais da metade dos votos faz com que duas maiorias compartilhem pelo menos um membro. Essa interseção, junto às regras de voto e aos termos da eleição, evita que grupos separados elejam primários concorrentes no mesmo termo. O risco de lados isolados agirem como líderes é conhecido como \textit{split brain}. Se A continuar ativo e ficar isolado, pode se considerar primário temporariamente até detectar a perda da maioria. B e C podem eleger outro primário se permanecerem conectados. Nesse intervalo, só o primário que consegue reunir a maioria pode confirmar novas escritas com \texttt{w: "majority"} (\citealp{MongoElection}, \citealp{MongoCausal}, \citealp[cap.~14]{Petrov2019}).
+
+Uma escrita confirmada apenas pelo antigo primário pode sofrer reversão quando ele volta a acompanhar o novo líder. Para escritas confirmadas por uma maioria durável, o protocolo de eleição preserva o histórico confirmado diante de uma troca normal de primário. A distinção mostra por que a confirmação de uma instância e a confirmação de um grupo têm consequências diferentes para a recuperação \citep{MongoRollback}.
+
+Enquanto o conjunto está sem primário, as escritas ficam indisponíveis. Leituras em secundários podem continuar quando a preferência de leitura permite e há um membro com estado elegível. A capacidade de eleger um primário depende tanto dos votos quanto da posição dos membros. Três processos hospedados no mesmo servidor, por exemplo, perdem a capacidade de formar uma maioria se aquela máquina parar (\citealp{MongoElection}, \citealp[cap.~11--12]{BradshawEtAl2019}).
+
+\section{Sharded cluster: distribuição entre shards}
+
+\subsection{Quatro replica sets e cinco documentos}
+
+No \textit{sharded cluster}, cada shard é um \textit{replica set} que guarda uma parte da coleção fragmentada. Dentro de cada conjunto, réplicas mantêm cópias daquela parte e elegem seu próprio primário. A aplicação envia a consulta ao \texttt{mongos}. O roteador usa o mapa dos dados mantido pelos servidores de configuração para escolher os shards e, nas consultas do exemplo, reúne as respostas. A Figura~\ref{fig:sharded} mostra uma configuração com quatro shards de dados e um conjunto de configuração dedicado (\citealp{MongoRouting}, \citealp[cap.~14--15]{BradshawEtAl2019}).
+
+A coleção \texttt{receitas} usa o campo numérico \texttt{\_id} como chave de shard. No exemplo, cada conjunto recebe uma faixa contígua de IDs. O intervalo inclui seu limite inferior e exclui o superior. Assim, a chave 10 pertence a B, 20 a C e 30 a D. No MongoDB, cada faixa é chamada de \textit{chunk} e tem um shard responsável. Um shard pode possuir várias faixas, e o balanceador pode redistribuí-las. Os cinco documentos ilustram uma distribuição possível, escolhida para acompanhar o roteamento (\citealp{MongoChunks}, \citealp[cap.~15--16]{BradshawEtAl2019}).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=9mm and 15mm,
+  shard/.style={servidor,font=\small,minimum width=34mm,minimum height=25mm,inner xsep=4pt}]
+  \node[servidor] (router) {Roteador\\\texttt{mongos}};
+  \node[servidor,above=of router] (client) {Aplicação};
+  \node[servidor,right=of router,font=\small] (config) {Servidores de configuração\\Mapa das faixas};
+  \node[shard] (sharda) at (-5.7,-2.55) {\textbf{Shard A}\\\textit{Replica set}\\$\mathrm{ID}<10$\\3 Mingau, 7 Omelete};
+  \node[shard] (shardb) at (-1.9,-2.55) {\textbf{Shard B}\\\textit{Replica set}\\$10\leq\mathrm{ID}<20$\\12 Salada};
+  \node[shard] (shardc) at (1.9,-2.55) {\textbf{Shard C}\\\textit{Replica set}\\$20\leq\mathrm{ID}<30$\\24 Sopa};
+  \node[shard] (shardd) at (5.7,-2.55) {\textbf{Shard D}\\\textit{Replica set}\\$\mathrm{ID}\geq30$\\32 Pudim};
+  \coordinate (ramal) at (0,-0.95);
+  \draw[mensagem] (client) -- (router);
+  \draw[mensagem,dashed] (router) -- (config);
+  \draw[line width=0.8pt] (router.south) -- (ramal);
+  \draw[line width=0.8pt] (sharda.north |- ramal) -- (shardd.north |- ramal);
+  \foreach \destino in {sharda, shardb, shardc, shardd} {
+    \draw[mensagem] (\destino.north |- ramal) -- (\destino.north);
+  }
+\end{tikzpicture}
+\caption{Quatro replica sets com faixas da chave de shard e cinco receitas}
+\label{fig:sharded}
+\small Fonte. Elaboração própria com base no cenário da apresentação e em \citet[cap.~14--15]{BradshawEtAl2019}.
+\end{figure}
+
+\subsection{Do filtro ao resultado da consulta}
+
+A Tabela~\ref{tab:rotas} acompanha as três consultas da demonstração. Nas duas buscas pelo campo \texttt{\_id}, o valor cai em uma faixa conhecida e o roteador encaminha a consulta ao shard responsável. Ao buscar apenas pelo nome, o filtro permite resultados em qualquer faixa. O roteador consulta os quatro shards, embora apenas C tenha um documento correspondente. Um índice local no nome pode facilitar o trabalho em cada shard, mas a decisão de roteamento continua dependente da chave de shard. A dispersão da consulta e a combinação das respostas são conhecidas como \textit{scatter-gather} (\citealp{MongoRouting}, \citealp[cap.~15--16]{BradshawEtAl2019}).
+
+\begin{table}[htbp]
+\centering
+\caption{Roteamento e efeito da indisponibilidade do shard A}
+\label{tab:rotas}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4cm}YY@{}}
+\toprule
+\textbf{Filtro de \texttt{find()}} & \textbf{Shards e resultado normal} & \textbf{Resultado se A parar de atender} \\
+\midrule
+\texttt{\{ \_id: 7 \}} & A devolve Omelete. & Erro, pois a consulta depende de A. \\
+\texttt{\{ \_id: 32 \}} & D devolve Pudim. & D ainda pode devolver Pudim. \\
+\texttt{\{ nome: "Sopa" \}} & A, B, C e D são consultados. C contém Sopa. & Erro, pois a leitura completa requer A. \\
+\bottomrule
+\end{tabularx}
+
+\smallskip
+{\small Fonte. Elaboração própria com base nos cinco documentos da apresentação e na documentação de roteamento e consulta (\citealp{MongoRouting}, \citealp{MongoFind}).}
+\end{table}
+
+A falha simulada significa que nenhum membro de A consegue atender sob a preferência de leitura adotada. A simples perda de um membro pode ser absorvida pelo conjunto ou causar uma interrupção temporária durante a eleição. Sem autorização para resultados parciais, uma consulta que exige A falha se o shard continuar indisponível. A busca dirigida a D pode terminar se D e o roteador estiverem operacionais e houver metadados suficientes para encaminhá-la (\citealp{MongoElection}, \citealp{MongoFind}, \citealp{MongoRouting}).
+
+\subsection{Escolha da chave e custo de coordenação}
+
+Uma chave de shard precisa considerar a distribuição dos valores e das requisições. A fragmentação por faixa favorece consultas por intervalos da chave. Se todas as novas receitas receberem IDs crescentes, entretanto, as inserções novas tendem a se concentrar na faixa superior, que neste cenário pertence a D. A dispersão por hash pode distribuir melhor essas inserções, com perda da localidade por intervalo dos IDs originais. A escolha precisa equilibrar a variedade e a frequência dos valores, o padrão das inserções e a capacidade de direcionar as consultas mais frequentes (\citealp{MongoShardKey}, \citealp[cap.~16]{BradshawEtAl2019}).
+
+A Tabela~\ref{tab:mongo} resume o caminho que o cliente percorre em cada implantação. A distribuição entre shards amplia a capacidade quando consegue repartir o trabalho. A replicação dentro de cada shard reduz o efeito da falha de membros, nos limites de sua maioria e da política de leitura (\citealp{MongoElection}, \citealp{MongoRouting}, \citealp[cap.~14--16]{BradshawEtAl2019}).
+
+\begin{table}[htbp]
+\centering
+\caption{Implantações MongoDB segundo o caminho da requisição}
+\label{tab:mongo}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}YY@{}}
+\toprule
+\textbf{Implantação} & \textbf{Organização e entrada} & \textbf{Limite durante a falha} \\
+\midrule
+Standalone & Cliente acessa um \texttt{mongod} com dados locais. & A parada do processo interrompe o acesso à única instância. \\
+Replica set & Membros guardam cópias do conjunto. Escritas chegam ao primário. & Trocar o primário exige maioria. Leituras em secundários dependem da política. \\
+Sharded cluster & \texttt{mongos} roteia para os replica sets que guardam as partes necessárias. & O resultado completo depende dos shards que a consulta precisa alcançar. \\
+\bottomrule
+\end{tabularx}
+
+\smallskip
+{\small Fonte. Elaboração própria com base em \citet[cap.~10--16]{BradshawEtAl2019}.}
+\end{table}
+
+\chapter{Conclusão}
+
+A passagem de um servidor para um cluster amplia as decisões sobre como localizar o dado, coordenar alterações e definir a versão que o cliente pode observar. Em uma instância, essas decisões envolvem o plano de acesso, a política de concorrência e a recuperação local. Com réplicas, é preciso considerar quem pode atender e quando uma escrita é confirmada. Com fragmentos, também importa determinar quais grupos a requisição alcança.
+
+O cenário da escrita em A e da leitura em B mostrou o conflito que uma partição pode criar. Preservar a ordem observada das operações pode exigir suspender parte delas. Manter a consulta de um contador com um valor anterior é uma escolha útil quando o domínio admite defasagem e o sistema tem mecanismos de convergência. BASE descreve um conjunto desses compromissos, enquanto ACID descreve as propriedades da execução de uma transação.
+
+O estudo dos modelos mostrou como a estrutura reduz trabalho para padrões de acesso específicos. A tabela hash favorece a busca pela chave da sessão. A ordem dentro de uma partição no Cassandra favorece a leitura da série de um sensor. As referências de adjacência favorecem o percurso de vínculos, e o documento da receita reúne campos usados em conjunto. Cada escolha pode tornar outros acessos mais custosos.
+
+O estudo de caso do MongoDB mostra como essas escolhas se combinam. A instância única mantém dados e acesso no mesmo processo. O replica set pode retomar escritas após eleger outro primário. No cluster fragmentado, uma falha em A impede uma consulta que depende de A, enquanto o roteamento seletivo permite que D continue atendendo a outra consulta. Para justificar a topologia, o projeto precisa identificar quais dados devem permanecer juntos, quem pode confirmar a escrita e qual resultado é aceitável durante a falha.
+
+\begingroup
+\raggedright
+\singlespacing
+\setlength{\bibsep}{0.65\baselineskip}
+\begin{thebibliography}{99}
+
+\bibitem[Apache Cassandra(s.d.-a)]{CassandraCQL}
+APACHE CASSANDRA. \textbf{Data definition}. Apache Cassandra Documentation, [s. d.].
+Disponível em \url{https://cassandra.apache.org/doc/stable/cassandra/developing/cql/ddl.html}.
+Acesso em 4 dez. 2026.
+
+\bibitem[Apache Cassandra(s.d.-b)]{CassandraStorage}
+APACHE CASSANDRA. \textbf{Storage engine}. Apache Cassandra Documentation, [s. d.].
+Disponível em \url{https://cassandra.apache.org/doc/stable/cassandra/architecture/storage-engine.html}.
+Acesso em 4 dez. 2026.
+
+\bibitem[Bradshaw et al.(2019)Bradshaw, Brazil e Chodorow]{BradshawEtAl2019}
+BRADSHAW, Shannon; BRAZIL, Eoin; CHODOROW, Kristina.
+\textbf{MongoDB: the definitive guide}. 3. ed. Sebastopol: O'Reilly Media, 2019.
+ISBN 978-1-4919-5445-4.
+Catálogo em \url{https://www.oreilly.com/library/view/mongodb-the-definitive/9781491954454/}.
+
+\bibitem[Brewer(2000)]{Brewer2000}
+BREWER, Eric A. Towards robust distributed systems (abstract).
+In: \textbf{Proceedings of the 19th Annual ACM Symposium on Principles of Distributed Computing}.
+New York: ACM, 2000. p. 7. DOI \url{https://doi.org/10.1145/343477.343502}.
+
+\bibitem[Chang et al.(2006)]{ChangEtAl2006}
+CHANG, Fay et al. Bigtable: a distributed storage system for structured data.
+In: \textbf{Proceedings of the 7th USENIX Symposium on Operating Systems Design and Implementation}.
+Berkeley: USENIX Association, 2006. p. 205--218.
+Disponível em \url{https://www.usenix.org/legacy/events/osdi06/tech/chang/chang_html/index.html}.
+Acesso em 4 dez. 2026.
+
+\bibitem[Codd(1970)]{Codd1970}
+CODD, Edgar F. A relational model of data for large shared data banks.
+\textbf{Communications of the ACM}, v. 13, n. 6, p. 377--387, 1970.
+DOI \url{https://doi.org/10.1145/362384.362685}.
+
+\bibitem[DeCandia et al.(2007)]{DeCandiaEtAl2007}
+DECANDIA, Giuseppe et al. Dynamo: Amazon's highly available key-value store.
+In: \textbf{Proceedings of the 21st ACM Symposium on Operating Systems Principles}.
+New York: ACM, 2007. p. 205--220. DOI \url{https://doi.org/10.1145/1294261.1294281}.
+Disponível em \href{https://www.amazon.science/publications/dynamo-amazons-highly-available-key-value-store}{\underline{Amazon Science}}.
+Acesso em 4 dez. 2026.
+
+\bibitem[Evans(2009)]{Evans2009}
+EVANS, Eric. \textbf{NOSQL 2009}. Deadcafe, 12 maio 2009.
+Disponível em \url{https://blog.deadcafe.org/posts/2009/05/12/nosql_2009/}.
+Acesso em 4 dez. 2026.
+
+\bibitem[Gilbert e Lynch(2002)]{GilbertLynch2002}
+GILBERT, Seth; LYNCH, Nancy.
+Brewer's conjecture and the feasibility of consistent, available, partition-tolerant web services.
+\textbf{ACM SIGACT News}, v. 33, n. 2, p. 51--59, 2002.
+DOI \url{https://doi.org/10.1145/564585.564601}.
+Disponível em \href{https://www.comp.nus.edu.sg/~gilbert/pubs/BrewersConjecture-SigAct.pdf}{\underline{manuscrito dos autores}}.
+Acesso em 4 dez. 2026.
+
+\bibitem[MongoDB(s.d.-a)]{MongoModeling}
+MONGODB. \textbf{Best practices for data modeling}. MongoDB Database Manual 8.0, [s. d.].
+Disponível em \url{https://www.mongodb.com/docs/v8.0/data-modeling/best-practices/}.
+Acesso em 4 dez. 2026.
+
+\bibitem[MongoDB(s.d.-b)]{MongoCausal}
+MONGODB. \textbf{Causal consistency and read and write concerns}. MongoDB Database Manual 8.0, [s. d.].
+Disponível em \url{https://www.mongodb.com/docs/v8.0/core/causal-consistency-read-write-concerns/}.
+Acesso em 5 dez. 2026.
+
+\bibitem[MongoDB(s.d.-c)]{MongoStandalone}
+MONGODB. \textbf{Convert a standalone self-managed mongod to a replica set}.
+MongoDB Database Manual 8.0, [s. d.].
+Disponível em \url{https://www.mongodb.com/docs/v8.0/tutorial/convert-standalone-to-replica-set/}.
+Acesso em 4 dez. 2026.
+
+\bibitem[MongoDB(s.d.-d)]{MongoChunks}
+MONGODB. \textbf{Data partitioning with chunks}. MongoDB Database Manual 8.0, [s. d.].
+Disponível em \url{https://www.mongodb.com/docs/v8.0/core/sharding-data-partitioning/}.
+Acesso em 5 dez. 2026.
+
+\bibitem[MongoDB(s.d.-e)]{MongoFind}
+MONGODB. \textbf{db.collection.find()}. MongoDB Database Manual 8.0, [s. d.].
+Disponível em \url{https://www.mongodb.com/docs/v8.0/reference/method/db.collection.find/}.
+Acesso em 5 dez. 2026.
+
+\bibitem[MongoDB(s.d.-f)]{MongoReadPolicy}
+MONGODB. \textbf{Read concern e read preference}. MongoDB Database Manual 8.0, [s. d.].
+Disponível em \href{https://www.mongodb.com/docs/v8.0/reference/read-concern/}{\underline{Read Concern}} e
+\href{https://www.mongodb.com/docs/v8.0/core/read-preference/}{\underline{Read Preference}}.
+Acesso em 4 dez. 2026.
+
+\bibitem[MongoDB(s.d.-g)]{MongoElection}
+MONGODB. \textbf{Replica set elections}. MongoDB Database Manual 8.0, [s. d.].
+Disponível em \url{https://www.mongodb.com/docs/v8.0/core/replica-set-elections/}.
+Acesso em 4 dez. 2026.
+
+\bibitem[MongoDB(s.d.-h)]{MongoOplog}
+MONGODB. \textbf{Replica set oplog}. MongoDB Database Manual 8.0, [s. d.].
+Disponível em \url{https://www.mongodb.com/docs/v8.0/core/replica-set-oplog/}.
+Acesso em 4 dez. 2026.
+
+\bibitem[MongoDB(s.d.-i)]{MongoRollback}
+MONGODB. \textbf{Rollbacks during replica set failover}. MongoDB Database Manual 8.0, [s. d.].
+Disponível em \url{https://www.mongodb.com/docs/v8.0/core/replica-set-rollbacks/}.
+Acesso em 4 dez. 2026.
+
+\bibitem[MongoDB(s.d.-j)]{MongoRouting}
+MONGODB. \textbf{Routing with mongos}. MongoDB Database Manual 8.0, [s. d.].
+Disponível em \url{https://www.mongodb.com/docs/v8.0/core/sharded-cluster-query-router/}.
+Acesso em 4 dez. 2026.
+
+\bibitem[MongoDB(s.d.-k)]{MongoShardKey}
+MONGODB. \textbf{Shard key}. MongoDB Database Manual 8.0, [s. d.].
+Disponível em \url{https://www.mongodb.com/docs/v8.0/core/sharding-shard-key/}.
+Acesso em 4 dez. 2026.
+
+\bibitem[MongoDB(s.d.-l)]{MongoTransactions}
+MONGODB. \textbf{Transactions}. MongoDB Database Manual 8.0, [s. d.].
+Disponível em \url{https://www.mongodb.com/docs/v8.0/core/transactions/}.
+Acesso em 4 dez. 2026.
+
+\bibitem[MongoDB(s.d.-m)]{MongoWiredTiger}
+MONGODB. \textbf{WiredTiger storage engine}. MongoDB Database Manual 8.0, [s. d.].
+Disponível em \url{https://www.mongodb.com/docs/v8.0/core/wiredtiger/}.
+Acesso em 4 dez. 2026.
+
+\bibitem[MongoDB(s.d.-n)]{MongoWriteConcern}
+MONGODB. \textbf{Write concern}. MongoDB Database Manual 8.0, [s. d.].
+Disponível em \url{https://www.mongodb.com/docs/v8.0/reference/write-concern/}.
+Acesso em 4 dez. 2026.
+
+\bibitem[Neo4j(s.d.)]{Neo4jGlossary}
+NEO4J. \textbf{Glossary}. Verbete \textit{Index-free adjacency}, [s. d.].
+Disponível em \url{https://neo4j.com/glossary/}.
+Acesso em 4 dez. 2026.
+
+\bibitem[Petrov(2019)]{Petrov2019}
+PETROV, Alex. \textbf{Database internals: a deep dive into how distributed data systems work}.
+Sebastopol: O'Reilly Media, 2019. ISBN 978-1-4920-4034-7.
+Catálogo em \url{https://www.oreilly.com/library/view/database-internals/9781492040330/}.
+
+\bibitem[PostgreSQL(s.d.)]{PostgreSQLExplain}
+POSTGRESQL GLOBAL DEVELOPMENT GROUP. \textbf{Using EXPLAIN}.
+PostgreSQL 18 Documentation, seção 14.1, [s. d.].
+Disponível em \url{https://www.postgresql.org/docs/18/using-explain.html}.
+Acesso em 4 dez. 2026.
+
+\bibitem[Pritchett(2008)]{Pritchett2008}
+PRITCHETT, Dan. BASE: an ACID alternative.
+\textbf{ACM Queue}, v. 6, n. 3, p. 48--55, 2008.
+DOI \url{https://doi.org/10.1145/1394127.1394128}.
+Disponível em \url{https://queue.acm.org/detail.cfm?id=1394128}.
+Acesso em 4 dez. 2026.
+
+\bibitem[Redis(s.d.)]{RedisCommands}
+REDIS. \textbf{GET e SET}. Redis Open Source Documentation, [s. d.].
+Disponível em \href{https://redis.io/docs/latest/commands/get/}{\underline{GET}} e
+\href{https://redis.io/docs/latest/commands/set/}{\underline{SET}}.
+Acesso em 4 dez. 2026.
+
+\bibitem[Sadalage e Fowler(2013)]{SadalageFowler2013}
+SADALAGE, Pramod J.; FOWLER, Martin.
+\textbf{NoSQL essencial: um guia conciso para o mundo emergente da persistência poliglota}.
+Tradução de Acauan Fernandes. São Paulo: Novatec, 2013.
+ISBN 978-85-7522-338-3.
+Catálogo em \url{https://novatec.com.br/livros/nosql-essencial/}.
+
+\end{thebibliography}
+\endgroup
+
+\end{document}
