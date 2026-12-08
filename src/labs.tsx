@@ -51,22 +51,23 @@ export function ReplicationLab() {
   );
 }
 
-type NetworkPhase = 'connected' | 'partitioned' | 'tested' | 'restored';
+type NetworkPhase = 'connected' | 'partitioned' | 'tested' | 'compared' | 'restored';
 
 const capActions: Record<NetworkPhase, { label: string; next: NetworkPhase }> = {
   connected: { label: 'Cortar a comunicação', next: 'partitioned' },
   partitioned: { label: 'Atualizar em A e ler em B', next: 'tested' },
-  tested: { label: 'Restabelecer a rede', next: 'restored' },
+  tested: { label: 'Revelar respostas', next: 'compared' },
+  compared: { label: 'Restabelecer a rede', next: 'restored' },
   restored: { label: 'Reiniciar simulação', next: 'connected' },
 };
 
 export function CapLab() {
   const [phase, setPhase] = useState<NetworkPhase>('connected');
 
-  const tested = phase === 'tested' || phase === 'restored';
-  const partitioned = phase === 'partitioned' || phase === 'tested';
-  const connectionIsNext = phase === 'connected' || phase === 'tested';
-  const connectionAction = partitioned ? capActions.tested.label : capActions.connected.label;
+  const updated = phase === 'tested' || phase === 'compared' || phase === 'restored';
+  const partitioned = phase !== 'connected' && phase !== 'restored';
+  const connectionIsNext = phase === 'connected' || phase === 'compared';
+  const connectionAction = partitioned ? capActions.compared : capActions.connected;
   const action = capActions[phase];
 
   const result = {
@@ -74,27 +75,27 @@ export function CapLab() {
     partitioned: 'A e B continuam ativos e separados. Cada um ainda tem 100.',
     tested: 'A confirmou 120. B ainda tem 100. O cliente pede o valor a B.',
     restored: 'A rede voltou e B recebeu a atualização. As duas cópias convergiram para 120.',
-  }[phase];
+  }[phase === 'compared' ? 'tested' : phase];
 
   return (
     <div className="cap-lab">
       <div className="lab">
-        <ReplicaLink first={tested ? 120 : 100} second={phase === 'restored' ? 120 : 100}>
-          {phase === 'restored' ? (
-            <div className="replica-connection cap-connection" data-connected="true">
-              <span className="replica-connection-label">Rede restabelecida</span>
+        <ReplicaLink first={updated ? 120 : 100} second={phase === 'restored' ? 120 : 100}>
+          {phase === 'tested' || phase === 'restored' ? (
+            <div className="replica-connection cap-connection" data-connected={!partitioned}>
+              <span className="replica-connection-label">{partitioned ? 'Rede interrompida' : 'Rede restabelecida'}</span>
             </div>
           ) : (
             <button
               className="replica-connection cap-connection"
               type="button"
               data-connected={!partitioned}
-              aria-label={connectionAction}
-              onClick={() => setPhase(phase === 'partitioned' ? 'connected' : action.next)}
+              aria-label={connectionAction.label}
+              onClick={() => setPhase(phase === 'partitioned' ? 'connected' : connectionAction.next)}
             >
               <span className="replica-connection-label">
                 <small>{partitioned ? 'Rede interrompida' : 'Rede conectada'}</small>
-                <strong>{connectionAction}</strong>
+                <strong>{connectionAction.label}</strong>
               </span>
             </button>
           )}
@@ -107,11 +108,14 @@ export function CapLab() {
             )}
             {phase === 'partitioned' && 'Como o sistema deve lidar com a perda de comunicação entre A e B?'}
             {phase === 'tested' && (
+              <strong>Como o servidor B deve responder ao cliente se ainda não recebeu a atualização de A?</strong>
+            )}
+            {phase === 'compared' && (
               <><strong>Tolerância a partições.</strong> O sistema precisa lidar com a perda de comunicação entre A e B.</>
             )}
           </p>
         </div>
-        {phase === 'tested' && (
+        {phase === 'compared' && (
           <Reveal className="cap-comparison">
             <h2>Duas respostas possíveis para a mesma leitura</h2>
             <div className="two-columns cap-scenarios">
