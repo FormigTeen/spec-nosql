@@ -1,6 +1,6 @@
 # NoSQL em clusters
 
-Apresentação e monografia em português para a disciplina de Sistemas Distribuídos. A aula de 20 minutos parte das decisões de um servidor ao atender leituras e escritas, acompanha o crescimento da aplicação e termina comparando três implantações do MongoDB.
+Apresentação e monografia em português para a disciplina de Sistemas Distribuídos. A aula de 20 minutos apresenta a origem e as famílias do NoSQL, acompanha uma aplicação desde as primeiras leituras e escritas em um servidor até a distribuição em várias máquinas e termina comparando três implantações do MongoDB.
 
 [Apresentação no GitHub Pages](https://formigteen.github.io/spec-nosql/) · [Monografia em PDF](https://formigteen.github.io/spec-nosql/monografia.pdf)
 
@@ -36,11 +36,11 @@ pdflatex -interaction=nonstopmode -halt-on-error monografia.tex
 | Tempo | Slides | Demonstração |
 | --- | --- | --- |
 | 0:00–1:00 | 1–2 | Abra com a passagem de um servidor para várias máquinas e apresente as referências. |
-| 1:00–3:30 | 3–4 | Mostre o que o cliente observa em um servidor. Use a transferência de créditos para explicar as quatro propriedades do ACID. |
-| 3:30–6:30 | 5–6 | Aumente a carga, amplie a máquina e compare com três máquinas. Em seguida, derrube o servidor, crie uma cópia após a recuperação e teste a leitura durante uma nova falha. |
-| 6:30–11:00 | 7–9 | Interrompa a comunicação e compare as respostas de B. Selecione uma propriedade no CAP para revelar as duas duplas. No BASE, registre uma curtida e compare os servidores com as últimas leituras dos clientes antes e depois da atualização. |
-| 11:00–14:00 | 10–14 | Situe Bigtable, Dynamo e o encontro de 2009. Compare uma operação por família com o desenho relacional em cerca de 35 segundos por slide. Termine com documentos para chegar ao MongoDB. |
-| 14:00–20:00 | 15–20 | Apresente o standalone. No replica set, mostre o oplog, isole C e reconecte-o para acompanhar a eleição. No sharded cluster, siga as duas consultas por ID e a consulta por nome entre os quatro replica sets. Compare os três modos e abra para perguntas. |
+| 1:00–4:00 | 3–7 | Situe Bigtable, Dynamo e o encontro de 2009. Compare uma operação por família com o desenho relacional em cerca de 35 segundos por slide. |
+| 4:00–6:30 | 8–9 | Passe dos modelos de dados para o cenário inicial da aplicação. Mostre o que o cliente observa em um servidor e use a transferência de créditos para explicar as quatro propriedades do ACID. |
+| 6:30–9:30 | 10–11 | Aumente a carga, amplie a máquina e compare com três máquinas. Em seguida, derrube o servidor, crie uma cópia após a recuperação e teste a leitura durante uma nova falha. |
+| 9:30–14:00 | 12–14 | Interrompa a comunicação e compare as respostas de B. Selecione uma propriedade no CAP para revelar as duas duplas. No BASE, registre uma curtida e compare os servidores com as últimas leituras dos clientes antes e depois da atualização. |
+| 14:00–20:00 | 15–20 | Retome o MongoDB, apresentado na comparação de documentos, e comece pelo standalone. No replica set, mostre o oplog, isole C e reconecte-o para acompanhar a eleição. No sharded cluster, siga as duas consultas por ID e a consulta por nome entre os quatro replica sets. Compare os três modos e abra para perguntas. |
 
 A ordem dos slides fica em `src/lessons.ts`. Os exemplos de abertura ficam em `src/opening.tsx` e os de MongoDB em `src/mongodb.tsx`.
 
